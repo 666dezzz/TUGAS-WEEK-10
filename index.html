@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Perpustakaan BOASH</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, Arial, sans-serif; margin: 0; background: #f4f6f8; color: #1f2933; }
+    main { max-width: 820px; margin: 0 auto; padding: 24px 16px; }
+    h1 { margin: 0 0 4px; }
+    p.sub { margin: 0 0 20px; color: #52606d; }
+    .card { background: #fff; border-radius: 10px; padding: 16px; margin-bottom: 20px; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+    form { display: grid; grid-template-columns: 2fr 2fr 1fr auto; gap: 8px; align-items: end; }
+    label { display: flex; flex-direction: column; font-size: 13px; gap: 4px; color: #52606d; }
+    input { padding: 8px; border: 1px solid #cbd2d9; border-radius: 6px; font-size: 14px; }
+    button { padding: 8px 14px; border: 0; border-radius: 6px; cursor: pointer; font-size: 14px; background: #2563eb; color: #fff; }
+    button.edit { background: #f59e0b; }
+    button.hapus { background: #dc2626; }
+    button.batal { background: #6b7280; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 10px 8px; text-align: left; border-bottom: 1px solid #e4e7eb; font-size: 14px; }
+    th { background: #f0f4f8; }
+    td.aksi { display: flex; gap: 6px; }
+    #pesan { min-height: 20px; margin-bottom: 12px; font-size: 14px; }
+    #pesan.ok { color: #15803d; }
+    #pesan.err { color: #b91c1c; }
+    @media (max-width: 640px) { form { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Perpustakaan BOASH</h1>
+  <p class="sub">Latihan mandiri Pertemuan 10 — frontend memanggil REST API <code>/buku</code> dengan fetch().</p>
+
+  <div class="card">
+    <div id="pesan"></div>
+    <form id="formBuku">
+      <label>Judul <input id="judul" required></label>
+      <label>Penulis <input id="penulis" required></label>
+      <label>Stok <input id="stok" type="number" min="0" step="1" required></label>
+      <div>
+        <button type="submit" id="btnSimpan">Tambah</button>
+        <button type="button" class="batal" id="btnBatal" hidden>Batal</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <table>
+      <thead>
+        <tr><th>ID</th><th>Judul</th><th>Penulis</th><th>Stok</th><th>Aksi</th></tr>
+      </thead>
+      <tbody id="dataBuku"></tbody>
+    </table>
+  </div>
+</main>
+
+<script>
+  const tbody = document.getElementById("dataBuku");
+  const form = document.getElementById("formBuku");
+  const pesan = document.getElementById("pesan");
+  const btnSimpan = document.getElementById("btnSimpan");
+  const btnBatal = document.getElementById("btnBatal");
+  let idEdit = null; // null = mode tambah, angka = mode edit
+
+  const info = (teks, ok = true) => {
+    pesan.textContent = teks;
+    pesan.className = ok ? "ok" : "err";
+  };
+
+  // Membaca pesan error dari server (JSON { pesan }) bila ada
+  const bacaError = async (res, cadangan) => {
+    try { return (await res.json()).pesan || cadangan; }
+    catch { return cadangan; }
+  };
+
+  // READ: ambil semua buku lalu tampilkan ke tabel (textContent -> aman dari XSS)
+  const tampilkan = async () => {
+    const res = await fetch("/buku");
+    if (!res.ok) throw new Error("Gagal memuat data");
+    const data = await res.json();
+    tbody.replaceChildren();
+    data.forEach(b => {
+      const tr = tbody.insertRow();
+      [b.id, b.judul, b.penulis, b.stok].forEach(v => {
+        tr.insertCell().textContent = v;
+      });
+      const aksi = tr.insertCell();
+      aksi.className = "aksi";
+
+      const btnEdit = document.createElement("button");
+      btnEdit.textContent = "Edit";
+      btnEdit.className = "edit";
+      btnEdit.onclick = () => mulaiEdit(b);
+
+      const btnHapus = document.createElement("button");
+      btnHapus.textContent = "Hapus";
+      btnHapus.className = "hapus";
+      btnHapus.onclick = () => hapus(b.id, b.judul);
+
+      aksi.append(btnEdit, btnHapus);
+    });
+  };
+
+  // CREATE (POST) atau UPDATE (PUT) tergantung mode
+  const simpan = async (data) => {
+    const url = idEdit === null ? "/buku" : `/buku/${idEdit}`;
+    const res = await fetch(url, {
+      method: idEdit === null ? "POST" : "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data)
+    });
+    if (!res.ok) throw new Error(await bacaError(res, "Gagal menyimpan"));
+    const hasil = await res.json();
+    info(hasil.pesan);
+    resetForm();
+    await tampilkan();
+  };
+
+  // DELETE
+  const hapus = async (id, judul) => {
+    if (!confirm(`Hapus buku "${judul}"?`)) return;
+    try {
+      const res = await fetch(`/buku/${id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error(await bacaError(res, "Gagal hapus"));
+      info((await res.json()).pesan);
+      await tampilkan();
+    } catch (err) {
+      info(err.message, false);
+    }
+  };
+
+  const mulaiEdit = b => {
+    idEdit = b.id;
+    document.getElementById("judul").value = b.judul;
+    document.getElementById("penulis").value = b.penulis;
+    document.getElementById("stok").value = b.stok;
+    btnSimpan.textContent = "Simpan perubahan";
+    btnBatal.hidden = false;
+    document.getElementById("judul").focus();
+  };
+
+  const resetForm = () => {
+    idEdit = null;
+    form.reset();
+    btnSimpan.textContent = "Tambah";
+    btnBatal.hidden = true;
+  };
+
+  form.addEventListener("submit", async e => {
+    e.preventDefault();
+    try {
+      await simpan({
+        judul: document.getElementById("judul").value,
+        penulis: document.getElementById("penulis").value,
+        stok: Number(document.getElementById("stok").value)
+      });
+    } catch (err) {
+      info(err.message, false);
+    }
+  });
+  btnBatal.addEventListener("click", resetForm);
+
+  tampilkan().catch(err => info(err.message, false));
+</script>
+</body>
+</html>
